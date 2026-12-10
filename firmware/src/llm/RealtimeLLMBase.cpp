@@ -33,8 +33,16 @@ void webSocketLoopTask(void *arg) {
     Serial.println("WebSocket loop task created");
     RealtimeLLMBase* pThis = (RealtimeLLMBase*)arg;
 
+    // このタスクは PRO_CPU 固定で、TLS ハンドシェイク（webSocket.loop() 内の接続処理）の間は CPU を離さない。
+    // 2026-12 時点で Gemini への接続に約 6.5 秒かかり、CPU0 の IDLE タスク監視（task_wdt、5 秒）に引っかかって
+    // 起動のたびに再起動した。接続は正常に終わるので、CPU0 の IDLE 監視を外す（APP_CPU 側は Arduino の既定で監視なし）。
+    disableCore0WDT();
+
     while(1){
+        const uint32_t t0 = millis();
         pThis->webSocketProcess();
+        const uint32_t dt = millis() - t0;
+        if(dt > 2000) Serial.printf("[WSc] webSocketProcess blocked %u ms\n", dt);   // 接続・再接続にかかった時間の目安
         //delay(1);     //webSocketProcess()内で状態によってスリープ時間を変更
     }
 }
@@ -74,7 +82,26 @@ RealtimeLLMBase::RealtimeLLMBase(llm_param_t param) :
 
 void RealtimeLLMBase::webSocketProcess()
 {
+    if(voiceChangeRequested){
+        voiceChangeRequested = false;
+        param.llm_conf.voice = requestedVoice;
+        Serial.printf("Voice changed to %s, reconnecting session\n", param.llm_conf.voice.c_str());
+        webSocket.setReconnectInterval(RT_RECONNECT_INTERVAL_FAST_MS);
+        fastReconnect = true;
+        webSocket.disconnect();      // 次の loop() で再接続され、CONNECTED で setup/session.update が再送される
+    }
+
     webSocket.loop();
+
+    const bool connected = webSocket.isConnected();
+    if(fastReconnect && connected){
+        webSocket.setReconnectInterval(RT_RECONNECT_INTERVAL_MS);
+        fastReconnect = false;
+    }
+    if(connected && !wasConnected){
+        lastAudioTxMs = millis();    // 接続直後（setup のやりとり中）には無音を送らない
+    }
+    wasConnected = connected;
 
 #ifdef REALTIME_API_WITH_TTS
     if(response_done && !speaking){
@@ -108,6 +135,7 @@ void RealtimeLLMBase::webSocketProcess()
 #else
         String audioJsonBuf("");
         webSocket.sendTXT(buildInputAudioJson(audioJsonBuf, audio_base64));
+        lastAudioTxMs = millis();
 #endif
 
         portTickType elapsedTime = checkRealtimeRecordTimeout();
@@ -130,9 +158,26 @@ void RealtimeLLMBase::webSocketProcess()
         }
         else{
             avatar.setSpeechText(idleText.c_str());
+            sendIdleKeepAlive();
             delay(10);
         }
     }
+}
+
+void RealtimeLLMBase::sendIdleKeepAlive()
+{
+    if(idleKeepAliveMs == 0 || !wasConnected) return;
+    if(millis() - lastAudioTxMs < idleKeepAliveMs) return;
+    lastAudioTxMs = millis();
+
+    const size_t bytes = (rtRecSamplerate / 10) * sizeof(int16_t);    // 0.1 秒の無音
+    uint8_t* silence = (uint8_t*)heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if(silence == nullptr) return;
+    String audio_base64 = base64::encode(silence, bytes);
+    heap_caps_free(silence);
+    String audioJsonBuf("");
+    webSocket.sendTXT(buildInputAudioJson(audioJsonBuf, audio_base64));
+    Serial.printf("[WSc] idle keep-alive sent\n");
 }
 
 int RealtimeLLMBase::getAudioLevel()
@@ -297,11 +342,11 @@ void RealtimeLLMBase::streamAudioDelta(const char* base64, int base64Size)
 
     // 旧実装は isPlaying() が false になるまで待ってから playRaw() していたため、チャンク境界ごとに数 ms の無音が入り
     // 「ブツ切れ」に聞こえた。playRaw() は次スロットが空くまで自分でブロックするので、待たずに積めば途切れなく連結される。
-    M5.Speaker.playRaw((int16_t*)buf, len/2, 24000, false, 1, 0, false);   // channel は 0 固定。-1(自動) だと再生中は別チャンネルが選ばれて同時再生になりキューに積まれない
+    M5.Speaker.playRaw((int16_t*)buf, len/2, RT_PLAY_RATE, false, 1, 0, false);   // channel は 0 固定。-1(自動) だと再生中は別チャンネルが選ばれて同時再生になりキューに積まれない
 
     // playRaw() から戻った時点で「前のチャンクの再生終了＝このチャンクの再生開始」なので、時計を進めて再生区間を記録
     const uint32_t now = millis();
-    const uint32_t durationMs = (uint32_t)nSamples * 1000 / 24000;
+    const uint32_t durationMs = (uint32_t)nSamples * 1000 / RT_PLAY_RATE;
     uint32_t start = ((int32_t)(playClockEndMs - now) > 0) ? playClockEndMs : now;
     cl.startMs = start;
     cl.endMs = start + durationMs;
@@ -313,10 +358,11 @@ void RealtimeLLMBase::streamAudioDelta(const char* base64, int base64Size)
 
 void RealtimeLLMBase::changeVoice(const String& voice)
 {
-    param.llm_conf.voice = voice;
-    Serial.printf("Voice changed to %s, reconnecting session\n", voice.c_str());
+    // メインループ側から呼ばれる。ここでは要求を立てるだけにして、切断と張り直しは WebSocket タスクに任せる
+    requestedVoice = voice;
+    voiceChangeRequested = true;
+    Serial.printf("Voice change requested: %s\n", voice.c_str());
     stopRealtimeRecord();
-    webSocket.disconnect();      // loop() 内で setReconnectInterval 後に再接続され、CONNECTED で setup/session.update が再送される
 }
 
 void RealtimeLLMBase::invokeWebSocketLoopTask(void)

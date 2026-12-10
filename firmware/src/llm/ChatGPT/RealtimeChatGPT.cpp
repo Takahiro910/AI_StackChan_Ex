@@ -345,7 +345,7 @@ RealtimeChatGPT::RealtimeChatGPT(llm_param_t param)
   webSocket.setAuthorization(auth.c_str());
 
   // try ever 5000 again if connection has failed
-  webSocket.setReconnectInterval(5000);
+  webSocket.setReconnectInterval(RT_RECONNECT_INTERVAL_MS);
 
 }
 

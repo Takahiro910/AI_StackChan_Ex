@@ -109,6 +109,25 @@ static const char input_text[] =
 static GeminiLive* p_this;
 
 #ifndef REALTIME_API_WITH_TTS
+// generationComplete の時点で発話の後始末を済ませたターンの印（後から届く turnComplete で録音を二重に再開しないため）
+static bool turnEndedOnGenerationComplete = false;
+
+// 発話の後始末: 再生が終わるのを待ってスピーカーを止め、マイクへ戻す。
+// 音声を伴わないターン（表情ツールだけ呼んで終わる等）ではミューテックスを取っていないので返さない。
+// 他タスク（ウェイクワード判定）が保持中に give すると FreeRTOS の assert で再起動する
+static void finishSpeaking()
+{
+    if(!p_this->speaking) return;
+    while (M5.Speaker.isPlaying()) { vTaskDelay(1); }
+    M5.Speaker.end();
+    M5.Mic.begin();
+    for(int i=0; i<p_this->audioBufNum; i++){
+        memset(p_this->audioBuf[i], 0, p_this->audioBufSize);
+    }
+    p_this->speaking = false;
+    exitMutexAudio();
+}
+
 // 音声チャンク（serverContent.modelTurn.parts[0].inlineData.data）だけのメッセージは 40KB 前後の JSON を
 // ArduinoJson で全解析すると数十 ms かかる。base64 を文字列検索で切り出してそのまま再生する高速パス。
 // toolCall / turnComplete / interrupted を含むメッセージは従来どおり全解析に回す。
@@ -140,6 +159,9 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 	switch(type) {
 		case WStype_DISCONNECTED:
 			Serial.printf("[WSc] Disconnected!\n");
+#ifndef REALTIME_API_WITH_TTS
+      turnEndedOnGenerationComplete = false;
+#endif
 
       // Gemini Liveは応答の音声が長くなると途中でDisconnectすることがあるため、ストリーミング再生の終了処理を行う。
       // ※Disconnectの原因究明までの暫定処置
@@ -319,23 +341,33 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 Serial.printf("[WSc] function output: %s\n", json.c_str());
                 p_this->webSocket.sendTXT(json);
             }
+#ifndef REALTIME_API_WITH_TTS
+            else if(!p_this->msgDoc["serverContent"]["generationComplete"].isNull()
+                    && p_this->msgDoc["serverContent"]["turnComplete"].isNull()){
+                // generationComplete は「このターンの音声を全部送り終えた」合図。一方 turnComplete は、サーバーが 24kHz 等速で
+                // 再生し終える時刻まで届かない（実測）。RT_PLAY_RATE を上げて早く再生し終えると、その差（発話長の約 1 割）だけ
+                // 無言でマイクも止まった時間ができるので、ここで再生終了を待って聞き取りを再開する。
+                if(p_this->speaking){
+                    Serial.printf("[WSc] generationComplete\n");
+                    finishSpeaking();
+                    p_this->startRealtimeRecord();
+                    turnEndedOnGenerationComplete = true;
+                }
+            }
+#endif
             else if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull()){
                 Serial.printf("[WSc] turnComplete: %s\n", payload);
 
 #ifndef REALTIME_API_WITH_TTS
-                // 音声を伴わないターン（表情ツールだけ呼んで終わる等）ではミューテックスを取っていないので返さない。
-                // 他タスク（ウェイクワード判定）が保持中に give すると FreeRTOS の assert で再起動する
                 if(p_this->speaking){
-                    while (M5.Speaker.isPlaying()) { vTaskDelay(1); }
-                    M5.Speaker.end();
-                    M5.Mic.begin();
-                    for(int i=0; i<p_this->audioBufNum; i++){
-                        memset(p_this->audioBuf[i], 0, p_this->audioBufSize);
-                    }
-                    p_this->speaking = false;
-                    exitMutexAudio();
+                    finishSpeaking();
+                    p_this->startRealtimeRecord();
                 }
-                p_this->startRealtimeRecord();
+                else if(!turnEndedOnGenerationComplete){
+                    p_this->startRealtimeRecord();
+                }
+                // generationComplete で後始末済みのターンは何もしない（その後ユーザーが録音を止めていたら、止めたままにする）
+                turnEndedOnGenerationComplete = false;
 #else
                 p_this->response_done = true;
 #endif
@@ -388,7 +420,10 @@ GeminiLive::GeminiLive(llm_param_t param) : RealtimeLLMBase(param)
   webSocket.setExtraHeaders(auth.c_str());
 
   // try ever 5000 again if connection has failed
-  webSocket.setReconnectInterval(5000);
+  webSocket.setReconnectInterval(RT_RECONNECT_INTERVAL_MS);
+
+  // 120 秒の無通信切断より十分短い間隔で、待機中に無音を送ってセッションを保つ
+  idleKeepAliveMs = 50 * 1000;
 
 }
 
