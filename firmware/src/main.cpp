@@ -27,6 +27,9 @@
 #if defined(USE_LED_BAR)
 #include "driver/LedBar.h"
 #endif
+#if defined(ENABLE_POWER_DIAG)
+#include "driver/PowerDiag.h"
+#endif
 #include "driver/TapDetect.h"
 
 #include <HTTPClient.h>
@@ -566,6 +569,10 @@ void setup()
   cfg.serial_baudrate = 115200;   //M5Unified 0.1.17からデフォルトが0になったため設定
   M5.begin(cfg);
 
+#if defined(ENABLE_POWER_DIAG)
+  PowerDiag::begin();   // リセット理由の記録（USB を外した状態で落ちる原因の切り分け用）
+#endif
+
   ///// Debug /////
   //ヒープメモリ残量確認(デバッグ用)
   check_heap_free_size();
@@ -587,6 +594,10 @@ void setup()
   M5.Lcd.setTextSize(1);
   M5.Lcd.println("AI Stack-chan Ex [・＿・]");
   M5.Lcd.printf("Firmware Version: %s\n", FW_VERSION);
+#endif
+#if defined(ENABLE_POWER_DIAG)
+  M5.Lcd.printf("Reset: %s (#%u)\n", PowerDiag::resetReasonName(), (unsigned)PowerDiag::bootCount());
+  PowerDiag::startSampler();
 #endif
 
   initMutex();

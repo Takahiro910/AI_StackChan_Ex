@@ -9,6 +9,9 @@
 #include "llm/ChatGPT/ChatGPT.h"
 #include "llm/ChatGPT/FunctionCall.h"
 #include "Robot.h"
+#if defined(ENABLE_POWER_DIAG)
+#include "driver/PowerDiag.h"
+#endif
 
 using namespace m5avatar;
 extern Avatar avatar;
@@ -598,6 +601,9 @@ void init_web_server(void)
   server.on("/config", HTTP_GET, handle_config_get);
   server.on("/config", HTTP_POST, handle_config_post);
   server.on("/config/restart", HTTP_POST, handle_config_restart);
+#if defined(ENABLE_POWER_DIAG)
+  server.on("/diag", [](){ server.send(200, "application/json", PowerDiag::json()); });
+#endif
 
   // Other
   //
