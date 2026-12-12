@@ -226,7 +226,15 @@ void battery_check(void *args) {
   for (;;)
   {
     int32_t batteryLevel = M5.Power.getBatteryLevel();
-    if((batteryLevel < 95) && (batteryLevel != 0)){
+    // 残量 0 は「電池なし」とみなしてアイコンを出さない。ただし AXP192 機は電池の有無を PMIC に聞けるので、
+    // 電池があるのに 0%（3.30V 以下）のときは出す。出さないと、切れる寸前にアイコンが消える。
+    bool batteryPresent = (batteryLevel != 0);
+#if !defined(CONFIG_IDF_TARGET_ESP32S3) && !defined(CONFIG_IDF_TARGET_ESP32C3)
+    if(batteryLevel == 0 && M5.Power.getType() == m5::Power_Class::pmic_t::pmic_axp192){
+      batteryPresent = M5.Power.Axp192.getBatState();
+    }
+#endif
+    if((batteryLevel < 95) && batteryPresent){
       avatar->setBatteryIcon(true);
       avatar->setBatteryStatus(M5.Power.isCharging(), M5.Power.getBatteryLevel());
     }
