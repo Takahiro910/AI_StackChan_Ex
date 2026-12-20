@@ -67,6 +67,14 @@ Robot::Robot(StackchanExConfig& config) : m_config(config)
               config.getServoInfo(AXIS_Y)->offset,
               (ServoType)config.getServoType(),
               &M5.In_I2C);
+  // 読み込んだサーボ設定を起動ログに出す（SD か SPIFFS の YAML から読んだ値を実機で確かめるため）
+  Serial.printf("Servo: type=%d pan(x) pin=%d center=%d offset=%d / tilt(y) pin=%d center=%d offset=%d / takao_base=%d\n",
+                (int)config.getServoType(),
+                (int)config.getServoInfo(AXIS_X)->pin, (int)config.getServoInfo(AXIS_X)->start_degree,
+                (int)config.getServoInfo(AXIS_X)->offset,
+                (int)config.getServoInfo(AXIS_Y)->pin, (int)config.getServoInfo(AXIS_Y)->start_degree,
+                (int)config.getServoInfo(AXIS_Y)->offset,
+                (int)config.getUseTakaoBase());
 #endif
 
   // TakaoBase setting 
