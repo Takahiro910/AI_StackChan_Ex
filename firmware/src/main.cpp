@@ -24,6 +24,7 @@
 #include "mod/EspNowRemote/EspNowRemoteMod.h"
 
 #include "driver/PlayMP3.h"   //lipSync
+#include "driver/NeckMotion.h"
 #if defined(USE_LED_BAR)
 #include "driver/LedBar.h"
 #endif
@@ -202,12 +203,23 @@ void servo(void *args)
   float gazeX, gazeY;
   DriveContext *ctx = (DriveContext *)args;
   Avatar *avatar = ctx->getAvatar();
+#ifdef USE_SERVO
+  bool atHome = false;    // 中心に戻し済みか。戻し済みなら moveToOrigin（1 秒ブロックする）を繰り返さない
+#endif
   for (;;)
   {
 #ifdef USE_SERVO
     if(espnow_remote_servo_override)
     {
+      atHome = false;
       delay(100);
+      continue;
+    }
+
+    if(NeckMotion::pending())
+    {
+      atHome = false;
+      NeckMotion::play(robot->servo);
       continue;
     }
 
@@ -215,11 +227,16 @@ void servo(void *args)
     {
       avatar->getGaze(&gazeY, &gazeX);
       robot->servo->moveTo((int)(15.0 * gazeX), (int)(10.0 * gazeY));
-    } else {
+      atHome = false;
+    } else if(!atHome) {
       robot->servo->moveToOrigin();
+      atHome = true;
     }
-#endif
+    // 5 秒待つ。動きの要求が来たらすぐ抜ける
+    for(int i = 0; i < 250 && !NeckMotion::pending(); i++) delay(20);
+#else
     delay(5000);
+#endif
   }
 }
 

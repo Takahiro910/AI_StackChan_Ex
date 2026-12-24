@@ -9,6 +9,7 @@
 #include "llm/ChatGPT/ChatGPT.h"
 #include "llm/ChatGPT/FunctionCall.h"
 #include "Robot.h"
+#include "driver/NeckMotion.h"
 #if defined(ENABLE_POWER_DIAG)
 #include "driver/PowerDiag.h"
 #endif
@@ -601,6 +602,13 @@ void init_web_server(void)
   server.on("/config", HTTP_GET, handle_config_get);
   server.on("/config", HTTP_POST, handle_config_post);
   server.on("/config/restart", HTTP_POST, handle_config_restart);
+#if defined(USE_SERVO)
+  // 首の動きの確認用: /motion?name=nod
+  server.on("/motion", [](){
+    const bool ok = NeckMotion::request(server.arg("name").c_str());
+    server.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "Unknown motion");
+  });
+#endif
 #if defined(ENABLE_POWER_DIAG)
   server.on("/diag", [](){ server.send(200, "application/json", PowerDiag::json()); });
 #endif

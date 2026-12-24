@@ -9,6 +9,11 @@
 #define SERVO_TILT_LIMIT 90
 #endif
 
+// チルトの向き。moveTo の degY は＋を下向きとする。取り付けの向きで上下が逆になる機体では -1 にする。
+#ifndef SERVO_TILT_SIGN
+#define SERVO_TILT_SIGN 1
+#endif
+
 static int clampDeg(int v, int limit){
   if(v > limit) return limit;
   if(v < -limit) return -limit;
@@ -26,5 +31,5 @@ void ServoCustom::moveTo(int degX, int degY){
 void ServoCustom::moveTo(int degX, int degY, uint32_t millis_for_move){
   degX = clampDeg(degX, SERVO_PAN_LIMIT);
   degY = clampDeg(degY, SERVO_TILT_LIMIT);
-  moveXY(_init_param.servo[AXIS_X].start_degree + degX, _init_param.servo[AXIS_Y].start_degree + degY, millis_for_move);
+  moveXY(_init_param.servo[AXIS_X].start_degree + degX, _init_param.servo[AXIS_Y].start_degree + SERVO_TILT_SIGN * degY, millis_for_move);
 }

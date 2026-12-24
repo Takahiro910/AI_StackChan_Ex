@@ -45,6 +45,9 @@ public:
 
     #if defined(REALTIME_API)
     String set_avatar_expression(const char* expression);
+    #if defined(USE_SERVO)
+    String do_motion(const char* motion);
+    #endif
     #endif
 
     String timer(int32_t time, const char* action);

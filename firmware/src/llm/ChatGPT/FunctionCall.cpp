@@ -12,6 +12,7 @@
 #include "share/SDUtil.h"
 #include "MCPClient.h"
 #include "llm/LLMBase.h"
+#include "driver/NeckMotion.h"
 using namespace m5avatar;
 
 
@@ -65,6 +66,25 @@ const String json_Functions =
       "\"required\": [\"expression\"]"
     "}"
   "},"
+#if defined(USE_SERVO)
+  "{"
+    "\"name\": \"do_motion\","
+    "\"description\": \"首（頭）を動かして気持ちを表す。発話ごとに 1 回呼ぶ。直前と同じ動きは選ばない。"
+      "nod=了解・同意、shake=否定・わからない・悪態、tilt=疑問・聞き返し・すねる、look_around=探す・独り言、brag=自慢、"
+      "cower=怖がる・しょんぼり、dance=褒められた・うれしい、spin=登場・決めポーズ、back_off=驚く・逃げ腰。\","
+    "\"parameters\": {"
+      "\"type\":\"object\","
+      "\"properties\": {"
+        "\"motion\":{"
+          "\"type\": \"string\","
+          "\"description\": \"動きの名前。\","
+          "\"enum\": [\"nod\", \"shake\", \"tilt\", \"look_around\", \"brag\", \"cower\", \"dance\", \"spin\", \"back_off\"]"
+        "}"
+      "},"
+      "\"required\": [\"motion\"]"
+    "}"
+  "},"
+#endif
 #endif
   "{"
     "\"name\": \"timer\","
@@ -317,6 +337,12 @@ String FunctionCall::exec_calledFunc(const char* name, const char* args){
       const char* expression = argsDoc["expression"];
       response = set_avatar_expression(expression);
     }
+#if defined(USE_SERVO)
+    else if(strcmp(name, "do_motion") == 0){
+      const char* motion = argsDoc["motion"];
+      response = do_motion(motion);
+    }
+#endif
 #endif
     else if(strcmp(name, "timer") == 0){
       const int time = argsDoc["time"];
@@ -406,6 +432,13 @@ String FunctionCall::fn_update_memory(LLMBase* llm, const char* memory){
 }
 
 #if defined(REALTIME_API)
+#if defined(USE_SERVO)
+// 要求を置くだけで戻る。首を動かすのは servo タスクなので、会話の処理は止まらない
+String FunctionCall::do_motion(const char* motion){
+  return NeckMotion::request(motion) ? "ok" : "Unknown motion.";
+}
+#endif
+
 String FunctionCall::set_avatar_expression(const char* expression){
   if(expression == NULL){
     return "Avatar expression is missing.";
