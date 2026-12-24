@@ -76,19 +76,6 @@ static const char input_audio_append[] =
           "}"
         "}";
 
-// for function calling
-//
-static const char function_response[] =
-        "{"
-            "\"tool_response\": {"
-              "\"function_responses\": [{"
-                "\"name\": \"REPLACE_TO_TOOL_NAME\","
-                "\"response\": {\"result\":\"REPLACE_TO_OUTPUT\"},"
-                "\"id\": \"REPLACE_TO_CALL_ID\""
-              "}]"
-            "}"
-        "}";
-
 // for debug (音声の代わりにテキストのプロンプトを入力する)
 //
 static const char input_text[] =
@@ -326,18 +313,27 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             else if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
 
-                String name = p_this->msgDoc["toolCall"]["functionCalls"][0]["name"].as<String>();
-                String args = p_this->msgDoc["toolCall"]["functionCalls"][0]["args"].as<String>();
-                String call_id = p_this->msgDoc["toolCall"]["functionCalls"][0]["id"].as<String>();
-                Serial.printf("name: %s, args: %s, id: %s\n", name.c_str(), args.c_str(), call_id.c_str());
+                // 1 通の toolCall に複数の関数呼び出しが入ることがある（表情と動きなど）。全部実行し、1 通にまとめて返す。
+                // scheduling は付けない（既定の WHEN_IDLE）。ツールだけのターンでは、この応答をきっかけにモデルが話し始める。
+                // SILENT にすると黙ったままになる（2026-12-25、gemini-3.8-live で確認）
+                SpiRamJsonDocument responseDoc(1024*10);
+                JsonArray responses = responseDoc["tool_response"]["function_responses"].to<JsonArray>();
+                for(JsonObject call : p_this->msgDoc["toolCall"]["functionCalls"].as<JsonArray>()){
+                    String name = call["name"].as<String>();
+                    String args = call["args"].as<String>();
+                    String call_id = call["id"].as<String>();
+                    Serial.printf("name: %s, args: %s, id: %s\n", name.c_str(), args.c_str(), call_id.c_str());
 
-                String response = p_this->fnCall->exec_calledFunc(name.c_str(), args.c_str());
-                response.replace("\"", "\\\"");     //JSON内の文字列を囲む"にエスケープ(\)を付ける
+                    String response = p_this->fnCall->exec_calledFunc(name.c_str(), args.c_str());
 
-                String json(function_response);
-                json.replace("REPLACE_TO_TOOL_NAME", name.c_str());
-                json.replace("REPLACE_TO_CALL_ID", call_id.c_str());
-                json.replace("REPLACE_TO_OUTPUT", response.c_str());
+                    JsonObject r = responses.add<JsonObject>();
+                    r["name"] = name;
+                    r["id"] = call_id;
+                    r["response"]["result"] = response;
+                }
+
+                String json;
+                serializeJson(responseDoc, json);
                 Serial.printf("[WSc] function output: %s\n", json.c_str());
                 p_this->webSocket.sendTXT(json);
             }
