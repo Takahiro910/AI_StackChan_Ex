@@ -17,6 +17,7 @@
 #include "llm/ModuleLLM/ChatModuleLLM.h"
 #include "llm/ModuleLLMFncl/ChatModuleLLMFncl.h"
 #include "Avatar.h"
+#include "driver/NeckMotion.h"
 
 using namespace m5avatar;
 
@@ -61,20 +62,23 @@ Robot::Robot(StackchanExConfig& config) : m_config(config)
   //
 #ifdef USE_SERVO
   servo = new ServoCustom();
+  // 本体に保存した中心位置の微調整（/trim.html で決める）を、YAML の offset に足す
+  const NeckMotion::Trim trim = NeckMotion::loadTrim();
+  servo->setTrim(trim.pan, trim.tilt);
   servo->begin(config.getServoInfo(AXIS_X)->pin, config.getServoInfo(AXIS_X)->start_degree,
-              config.getServoInfo(AXIS_X)->offset,
+              config.getServoInfo(AXIS_X)->offset + servo->trimOffsetX(),
               config.getServoInfo(AXIS_Y)->pin, config.getServoInfo(AXIS_Y)->start_degree,
-              config.getServoInfo(AXIS_Y)->offset,
+              config.getServoInfo(AXIS_Y)->offset + servo->trimOffsetY(),
               (ServoType)config.getServoType(),
               &M5.In_I2C);
   // 読み込んだサーボ設定を起動ログに出す（SD か SPIFFS の YAML から読んだ値を実機で確かめるため）
-  Serial.printf("Servo: type=%d pan(x) pin=%d center=%d offset=%d / tilt(y) pin=%d center=%d offset=%d / takao_base=%d\n",
+  Serial.printf("Servo: type=%d pan(x) pin=%d center=%d offset=%d / tilt(y) pin=%d center=%d offset=%d / takao_base=%d / trim pan=%d tilt=%d\n",
                 (int)config.getServoType(),
                 (int)config.getServoInfo(AXIS_X)->pin, (int)config.getServoInfo(AXIS_X)->start_degree,
                 (int)config.getServoInfo(AXIS_X)->offset,
                 (int)config.getServoInfo(AXIS_Y)->pin, (int)config.getServoInfo(AXIS_Y)->start_degree,
                 (int)config.getServoInfo(AXIS_Y)->offset,
-                (int)config.getUseTakaoBase());
+                (int)config.getUseTakaoBase(), trim.pan, trim.tilt);
 #endif
 
   // TakaoBase setting 

@@ -51,6 +51,9 @@ IMPORT_FILE(.rodata, "config.html", config_html);
 IMPORT_FILE(.rodata, "config.js", config_js);
 IMPORT_FILE(.rodata, "personalize.html", personalize_html);
 IMPORT_FILE(.rodata, "personalize.js", personalize_js);
+#if defined(USE_SERVO)
+IMPORT_FILE(.rodata, "trim.html", trim_html);
+#endif
 
 static const char* SPIFFS_SEC_CONFIG_PATH = "/SC_SecConfig.yaml";
 static const char* SPIFFS_BASIC_CONFIG_PATH = "/SC_BasicConfig.yaml";
@@ -579,6 +582,17 @@ void handle_config_restart() {
 }
 
 
+#if defined(USE_SERVO)
+void send_trim_state() {
+  const NeckMotion::Trim now = NeckMotion::trim();
+  const NeckMotion::Trim saved = NeckMotion::savedTrim();
+  char json[128];
+  snprintf(json, sizeof(json), "{\"pan\":%d,\"tilt\":%d,\"saved\":{\"pan\":%d,\"tilt\":%d},\"limit\":%d}",
+           now.pan, now.tilt, saved.pan, saved.tilt, NeckMotion::kTrimLimit);
+  server.send(200, "application/json", json);
+}
+#endif
+
 void init_web_server(void)
 {
   // Files
@@ -607,6 +621,26 @@ void init_web_server(void)
   server.on("/motion", [](){
     const bool ok = NeckMotion::request(server.arg("name").c_str());
     server.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "Unknown motion");
+  });
+  // 首の中心位置の微調整: /trim.html のボタンで 1° ずつ動かし、正面を向いたところを本体に保存する
+  server.on("/trim.html", [](){
+    server.send_P(200, "text/html", (const char*)trim_html, (size_t)sizeof_trim_html);
+  });
+  server.on("/trim", HTTP_GET, send_trim_state);
+  server.on("/trim", HTTP_POST, [](){
+    if(!server.hasArg("pan") || !server.hasArg("tilt")){
+      server.send(400, "text/plain", "pan and tilt are required");
+      return;
+    }
+    NeckMotion::requestTrim(server.arg("pan").toInt(), server.arg("tilt").toInt());
+    send_trim_state();
+  });
+  server.on("/trim/save", HTTP_POST, [](){
+    if(!NeckMotion::saveTrim()){
+      server.send(500, "text/plain", "Failed to save");
+      return;
+    }
+    send_trim_state();
   });
 #endif
 #if defined(ENABLE_POWER_DIAG)

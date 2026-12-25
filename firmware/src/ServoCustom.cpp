@@ -20,6 +20,16 @@ static int clampDeg(int v, int limit){
   return v;
 }
 
+void ServoCustom::setTrim(int pan, int tilt){
+  _init_param.servo[AXIS_X].offset += pan - _trim_pan;
+  _init_param.servo[AXIS_Y].offset += SERVO_TILT_SIGN * (tilt - _trim_tilt);
+  _trim_pan = pan;
+  _trim_tilt = tilt;
+}
+
+int ServoCustom::trimOffsetX() const { return _trim_pan; }
+int ServoCustom::trimOffsetY() const { return SERVO_TILT_SIGN * _trim_tilt; }
+
 void ServoCustom::moveToOrigin(){
   moveXY(_init_param.servo[AXIS_X].start_degree, _init_param.servo[AXIS_Y].start_degree, 1000);
 }

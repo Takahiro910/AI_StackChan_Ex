@@ -83,7 +83,14 @@
     <nav>
       <a class="primary" href="/config.html">Config</a>
       <a href="/personalize.html">Personalize</a>
+      <a id="trim" href="/trim.html" hidden>Neck trim</a>
     </nav>
   </main>
+  <script>
+    // Neck trim exists only on firmware built with servos.
+    fetch('/trim').then(function (res) {
+      if (res.ok) { document.getElementById('trim').hidden = false; }
+    }).catch(function () {});
+  </script>
 </body>
 </html>
