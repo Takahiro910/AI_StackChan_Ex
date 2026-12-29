@@ -540,6 +540,16 @@ void handle_config_get() {
     }
   }
 
+  {   // 本体のボタンで選んだ声（NVS）が使われているので、それを見せる。YAML の声を見せると、
+      // ほかの項目を変えて保存しただけで声が変わってしまう（保存すると NVS の声は消える）
+    Preferences prefs;
+    if(prefs.begin("stackchan", true)){
+      const String voice = prefs.getString("voice", "");
+      prefs.end();
+      if(voice.length() > 0) llm["voice"] = voice;
+    }
+  }
+
   String json;
   serializeJson(response, json);
   server.send(200, "application/json", json);

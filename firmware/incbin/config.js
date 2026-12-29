@@ -405,7 +405,7 @@ document.addEventListener('DOMContentLoaded', function () {
         body: JSON.stringify(collectConfig())
       });
       await readTextResponse(res);
-      showStatus('Saved. Remove the SD card before restarting to use the saved SPIFFS settings.');
+      showStatus('Saved, but not applied yet. Press Restart to apply. (Remove the SD card first if it holds config files.)');
     } catch (err) {
       showError('Save failed: ' + err.message);
     }
