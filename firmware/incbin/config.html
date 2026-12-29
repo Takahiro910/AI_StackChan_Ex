@@ -274,6 +274,22 @@
             </datalist>
           </div>
           <div class="field">
+            <label for="realtimeRoute">Connection (Gemini Live only)</label>
+            <select id="realtimeRoute">
+              <option value="direct">Direct to Google</option>
+              <option value="brain">Via brain (falls back to direct)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="realtimeHost">Brain host</label>
+            <input id="realtimeHost" type="text" autocomplete="off"
+                   placeholder="192.168.0.10 / brain.local">
+          </div>
+          <div class="field">
+            <label for="realtimePort">Brain port</label>
+            <input id="realtimePort" type="number" min="1" max="65535" placeholder="8765">
+          </div>
+          <div class="field">
             <label for="enableMemory">Enable Memory</label>
             <select id="enableMemory">
               <option value="false">false</option>

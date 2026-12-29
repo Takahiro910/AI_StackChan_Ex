@@ -131,6 +131,7 @@ static bool fastPathInlineAudio(uint8_t* payload, size_t length)
         // speaking を先に立てる: stopRealtimeRecord() の直後に「録音中でも発話中でもない」瞬間ができると、
         // メインループのウェイクワード判定がマイクを掴みに来て M5Unified 内部で競合する
         p_this->speaking = true;
+        p_this->firstAudioPending = true;
         p_this->stopRealtimeRecord();
         enterMutexAudio();
         M5.Mic.end();
@@ -143,9 +144,12 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
     String msgType, delta;
     DeserializationError error;
 
+    if(type != WStype_DISCONNECTED) p_this->brainRoute.onReceive();
+
 	switch(type) {
 		case WStype_DISCONNECTED:
 			Serial.printf("[WSc] Disconnected!\n");
+      p_this->brainRoute.onDisconnected();
 #ifndef REALTIME_API_WITH_TTS
       turnEndedOnGenerationComplete = false;
 #endif
@@ -259,7 +263,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             }
 
             if(!p_this->msgDoc["setupComplete"].isNull()){
-                Serial.printf("[WSc] setupComplete\n");
+                Serial.printf("[WSc] setupComplete (%s)\n", p_this->routeName());
+                p_this->brainRoute.onSetupComplete();
                 //Serial.printf("[WSc] payload: %s\n", payload);
                 avatar.setSpeechText("Please touch");
 
@@ -280,6 +285,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 if(p_this->speaking == false){
                     Serial.printf("[WSc] input audio committed\n");
                     p_this->speaking = true;      // 先に立てる（ウェイクワード判定との競合防止）
+                    p_this->firstAudioPending = true;
                     p_this->stopRealtimeRecord();
 #ifndef REALTIME_API_WITH_TTS
                     enterMutexAudio();
@@ -312,6 +318,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 #endif
             else if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
+                p_this->toolCalledInTurn = true;
 
                 // 1 通の toolCall に複数の関数呼び出しが入ることがある（表情と動きなど）。全部実行し、1 通にまとめて返す。
                 // scheduling は付けない（既定の WHEN_IDLE）。ツールだけのターンでは、この応答をきっかけにモデルが話し始める。
@@ -370,6 +377,9 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             }
 
             break;
+		case WStype_PING:
+		case WStype_PONG:
+			break;
 		case WStype_ERROR:
 		case WStype_FRAGMENT_TEXT_START:
 		case WStype_FRAGMENT_BIN_START:
@@ -407,13 +417,13 @@ GeminiLive::GeminiLive(llm_param_t param) : RealtimeLLMBase(param)
   // WebSocket connect
   //
   avatar.setSpeechText("Connecting...");
-  webSocket.beginSslWithCA("generativelanguage.googleapis.com", 443, "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", root_ca_google_gemini);
-  
   webSocket.onEvent(webSocketEvent);
-  String auth = "x-goog-api-key: " + param.api_key;
-  
-  //webSocket.setAuthorization(auth.c_str());
-  webSocket.setExtraHeaders(auth.c_str());
+  if(param.llm_conf.viaBrain){
+    brainRoute.begin(&webSocket, param.llm_conf.realtimeHost, param.llm_conf.realtimePort,
+                     [](){ p_this->connectDirect(); });
+  }else{
+    connectDirect();
+  }
 
   // try ever 5000 again if connection has failed
   webSocket.setReconnectInterval(RT_RECONNECT_INTERVAL_MS);
@@ -421,6 +431,22 @@ GeminiLive::GeminiLive(llm_param_t param) : RealtimeLLMBase(param)
   // 120 秒の無通信切断より十分短い間隔で、待機中に無音を送ってセッションを保つ
   idleKeepAliveMs = 50 * 1000;
 
+}
+
+
+// Google へ直結する。brain を使わないとき、または brain が使えないとき
+void GeminiLive::connectDirect()
+{
+  webSocket.beginSslWithCA("generativelanguage.googleapis.com", 443, "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", root_ca_google_gemini);
+  String auth = "x-goog-api-key: " + param.api_key;
+  //webSocket.setAuthorization(auth.c_str());
+  webSocket.setExtraHeaders(auth.c_str());
+}
+
+bool GeminiLive::prepareConnection()
+{
+  if(!brainRoute.enabled()) return true;
+  return brainRoute.update(!realtime_recording && !speaking);
 }
 
 

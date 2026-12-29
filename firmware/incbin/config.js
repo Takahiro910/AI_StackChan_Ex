@@ -21,6 +21,9 @@ document.addEventListener('DOMContentLoaded', function () {
     enableMemory: document.getElementById('enableMemory'),
     aiModel: document.getElementById('aiModel'),
     aiVoice: document.getElementById('aiVoice'),
+    realtimeRoute: document.getElementById('realtimeRoute'),
+    realtimeHost: document.getElementById('realtimeHost'),
+    realtimePort: document.getElementById('realtimePort'),
     aiApiKey: document.getElementById('aiApiKey'),
     servoType: document.getElementById('servoType'),
     takaoBase: document.getElementById('takaoBase'),
@@ -232,6 +235,9 @@ document.addEventListener('DOMContentLoaded', function () {
     setBoolSelect(fields.enableMemory, !!llm.enableMemory);
     fields.aiModel.value = llm.model || '';
     fields.aiVoice.value = llm.voice || '';
+    fields.realtimeRoute.value = llm.realtimeRoute === 'brain' ? 'brain' : 'direct';
+    fields.realtimeHost.value = llm.realtimeHost || '';
+    fields.realtimePort.value = llm.realtimePort || 8765;
     const mcpServers = Array.isArray(llm.mcpServers) ? llm.mcpServers : [];
     mcpFields.forEach(function (mcp, index) {
       const server = mcpServers[index] || {};
@@ -335,6 +341,9 @@ document.addEventListener('DOMContentLoaded', function () {
           enableMemory: boolSelectValue(fields.enableMemory),
           model: fields.aiModel.value.trim(),
           voice: fields.aiVoice.value.trim(),
+          realtimeRoute: fields.realtimeRoute.value,
+          realtimeHost: fields.realtimeHost.value.trim(),
+          realtimePort: Number(fields.realtimePort.value) || 8765,
           mcpServers: mcpServers
         }
       }

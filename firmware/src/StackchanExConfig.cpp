@@ -306,6 +306,10 @@ void StackchanExConfig::setExtendSettings(DynamicJsonDocument doc)
         _ex_parameters.llm.mcpServer[i].port = doc["llm"]["mcpServers"][i]["port"].as<int>();
     }
     _ex_parameters.llm.enableMemory = doc["llm"]["enableMemory"].as<bool>();
+    _ex_parameters.llm.realtimeHost = doc["llm"]["realtimeHost"] | "";
+    _ex_parameters.llm.realtimePort = doc["llm"]["realtimePort"] | 8765;
+    _ex_parameters.llm.viaBrain     = String(doc["llm"]["realtimeRoute"] | "") == "brain"
+                                      && _ex_parameters.llm.realtimeHost.length() > 0;
     _ex_parameters.llm.customRootCA = "";
     // Build the trusted CA bundle from a single customRootCAFile (string) and/or a
     // customRootCAFiles list. Each PEM file is appended into one buffer; mbedTLS
@@ -368,6 +372,8 @@ void StackchanExConfig::printExtParameters(void)
         M5_LOGI("llm mcpServer[%d] port: %d", i, _ex_parameters.llm.mcpServer[i].port);
     }
     M5_LOGI("llm enableMemory: %s", _ex_parameters.llm.enableMemory ? "true":"false");
+    M5_LOGI("llm realtimeRoute: %s (%s:%d)", _ex_parameters.llm.viaBrain ? "brain" : "direct",
+            _ex_parameters.llm.realtimeHost.c_str(), _ex_parameters.llm.realtimePort);
     M5_LOGI("llm customEndpoint: %s", _ex_parameters.llm.customEndpoint.c_str());
     {
         // Report how many certificates were bundled, which helps confirm a

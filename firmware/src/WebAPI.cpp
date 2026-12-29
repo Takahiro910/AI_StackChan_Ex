@@ -255,6 +255,13 @@ String build_extend_yaml(JsonObjectConst ex)
   if(llm["voice"].as<String>().length() > 0 && llm["voice"].as<String>() != "null"){
     yaml += "  voice: " + quote_yaml_string(llm["voice"].as<String>()) + "\n";
   }
+  const String realtime_host = json_string_or_empty(llm["realtimeHost"]);
+  if(realtime_host.length() > 0){   // 直結に戻しているときも、brain の接続先は残しておく
+    yaml += "  realtimeRoute: ";
+    yaml += json_string_or_empty(llm["realtimeRoute"]) == "brain" ? "\"brain\"\n" : "\"direct\"\n";
+    yaml += "  realtimeHost: " + quote_yaml_string(realtime_host) + "\n";
+    yaml += "  realtimePort: " + String(json_int_or(llm["realtimePort"], 8765)) + "\n";
+  }
   yaml += "  enableMemory: ";
   yaml += json_bool_or(llm["enableMemory"], false) ? "true\n" : "false\n";
   JsonArrayConst servers = llm["mcpServers"].as<JsonArrayConst>();
@@ -499,6 +506,9 @@ void handle_config_get() {
     llm["enableMemory"] = ex_doc["llm"]["enableMemory"] | false;
     llm["model"] = ex_doc["llm"]["model"] | "";   // 欠損キーは空文字（as<String>() だと "null" になる）
     llm["voice"] = ex_doc["llm"]["voice"] | "";
+    llm["realtimeRoute"] = ex_doc["llm"]["realtimeRoute"] | "direct";
+    llm["realtimeHost"] = ex_doc["llm"]["realtimeHost"] | "";
+    llm["realtimePort"] = ex_doc["llm"]["realtimePort"] | 8765;
     JsonArrayConst stored_servers = ex_doc["llm"]["mcpServers"].as<JsonArrayConst>();
     int count = 0;
     for(JsonObjectConst stored_server : stored_servers){
@@ -518,6 +528,9 @@ void handle_config_get() {
       llm["type"] = ex_config.llm.type;
     }
     llm["enableMemory"] = ex_config.llm.enableMemory;
+    llm["realtimeRoute"] = ex_config.llm.viaBrain ? "brain" : "direct";
+    llm["realtimeHost"] = ex_config.llm.realtimeHost;
+    llm["realtimePort"] = ex_config.llm.realtimePort;
     for(int i = 0; i < ex_config.llm.nMcpServers && i < LLM_N_MCP_SERVERS_MAX; i++){
       JsonObject server = mcp_servers.createNestedObject();
       server["name"] = ex_config.llm.mcpServer[i].name;

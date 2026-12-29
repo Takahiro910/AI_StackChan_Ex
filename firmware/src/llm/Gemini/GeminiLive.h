@@ -11,6 +11,7 @@
 #include "../RealtimeLLMBase.h"
 #include "../ChatGPT/FunctionCall.h"
 #include <WebSocketsClient.h>
+#include "BrainRoute.h"
 
 
 class GeminiLive: public RealtimeLLMBase{
@@ -22,12 +23,17 @@ public:   //本当はprivateにしたいところだがコールバック関数�
     String userInfo;
     String systemRole;
 
+    BrainRoute brainRoute;      // brain を使う設定のときだけ動く
+    void connectDirect();
+
 public:
     GeminiLive(llm_param_t param);
 
     virtual void chat(String text, const char *base64_buf = NULL) {};   //dummy
     virtual String& buildInputAudioJson(String& jsonBuf, String& base64);
     virtual void load_role();
+    virtual bool prepareConnection();
+    virtual const char* routeName() { return brainRoute.viaBrain() ? "brain" : "direct"; }
 };
 
 

@@ -122,6 +122,9 @@ Web アプリの入口 `/` として `home.html` を返す。`home.html` には�
       - OpenAI Realtime
       - Google Gemini Live
     - API Key　(値は'*'で隠す/表示するを切り換え可能とする)
+    - Connection (Gemini Live のみ。Direct to Google / Via brain)、Brain host、Brain port
+      - 接続先の選び方と直結への切り替えは `doc/codex/steering/20261230-brain-route.md` を参照。
+      - Brain host が空のときは直結になる。
     - Enable Memory (true or false を設定)
   - MCPs (Option)
     - MCPサーバーを最大5件設定する。未使用の入力枠は保存しない。
