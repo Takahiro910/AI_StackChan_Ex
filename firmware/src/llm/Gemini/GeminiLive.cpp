@@ -318,7 +318,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 #endif
             else if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
-                p_this->toolCalledInTurn = true;
+                p_this->noteToolCall();
 
                 // 1 通の toolCall に複数の関数呼び出しが入ることがある（表情と動きなど）。全部実行し、1 通にまとめて返す。
                 // scheduling は付けない（既定の WHEN_IDLE）。ツールだけのターンでは、この応答をきっかけにモデルが話し始める。

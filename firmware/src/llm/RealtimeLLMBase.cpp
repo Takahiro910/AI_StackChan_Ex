@@ -198,6 +198,16 @@ int RealtimeLLMBase::getAudioLevel()
     return 0;
 }
 
+// ツールを実行する前に呼ぶ。do_motion で首が動くとサーボの音をマイクが拾い、lastLoudMs が進んでしまうので、
+// 話し終わりの時刻をここで控えておく（ツールだけのターンのあとに発話のターンが来るので、発話が始まるまで保つ）
+void RealtimeLLMBase::noteToolCall()
+{
+    if(!toolCalledInTurn || millis() - speechEndMs > 10 * 1000){
+        speechEndMs = lastLoudMs;
+    }
+    toolCalledInTurn = true;
+}
+
 void RealtimeLLMBase::startRealtimeRecord()
 {
     if(!realtime_recording){
@@ -350,7 +360,7 @@ void RealtimeLLMBase::streamAudioDelta(const char* base64, int base64Size)
         firstAudioPending = false;
         // 録音は 0.125 秒ごとなので、値もその幅でばらつく。複数回の中央値で比べる
         Serial.printf("[Latency] route=%s speech_end_to_audio=%u ms tool=%d\n",
-                      routeName(), (unsigned)(millis() - lastLoudMs), toolCalledInTurn ? 1 : 0);
+                      routeName(), (unsigned)(millis() - (toolCalledInTurn ? speechEndMs : lastLoudMs)), toolCalledInTurn ? 1 : 0);
         toolCalledInTurn = false;
     }
 
