@@ -88,6 +88,17 @@ public:   //本当はprivateにしたいところだがコールバック関数�
     bool wasConnected = false;
     void sendIdleKeepAlive();
 
+    // 接続先を自分で管理するクラス用。false を返す間は webSocket.loop() を呼ばない
+    virtual bool prepareConnection() { return true; }
+    // 遅延ログに出す接続経路の名前
+    virtual const char* routeName() { return "direct"; }
+
+    // 話し終わり（録音の音量が最後に閾値を超えた時刻）から、最初の音声を再生に回すまでの時間のログ用
+    bool firstAudioPending = false;
+    bool toolCalledInTurn = false;
+    uint32_t speechEndMs = 0;
+    void noteToolCall();
+
     String idleText;         // 待機中の吹き出し（既定 "Please touch"。ウェイクワード有効時に差し替える）
     uint32_t lastLoudMs;     // 録音チャンクの RMS が閾値を超えた最後の時刻（ウェイクワード空振りの判定用）
     uint32_t getLastLoudMs() { return lastLoudMs; }

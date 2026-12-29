@@ -1,6 +1,7 @@
 #if defined(USE_SERVO)
 
 #include "NeckMotion.h"
+#include <Preferences.h>
 
 namespace {
 
@@ -43,6 +44,22 @@ int take() {
   return r;
 }
 
+// 中心位置の微調整。いまの値、保存済みの値、servo タスクへの反映待ち
+NeckMotion::Trim trimNow = {0, 0};
+NeckMotion::Trim trimSaved = {0, 0};
+volatile bool trimDirty = false;
+
+int clampTrim(int v) { return constrain(v, -NeckMotion::kTrimLimit, NeckMotion::kTrimLimit); }
+
+bool takeTrim(NeckMotion::Trim* out) {
+  portENTER_CRITICAL(&mux);
+  const bool dirty = trimDirty;
+  trimDirty = false;
+  *out = trimNow;
+  portEXIT_CRITICAL(&mux);
+  return dirty;
+}
+
 }  // namespace
 
 bool NeckMotion::request(const char* name) {
@@ -58,9 +75,46 @@ bool NeckMotion::request(const char* name) {
   return false;
 }
 
-bool NeckMotion::pending() { return requested >= 0; }
+bool NeckMotion::pending() { return requested >= 0 || trimDirty; }
+
+NeckMotion::Trim NeckMotion::loadTrim() {
+  Preferences prefs;
+  if(prefs.begin("stackchan", true)){
+    trimSaved.pan = clampTrim(prefs.getChar("trim_pan", 0));
+    trimSaved.tilt = clampTrim(prefs.getChar("trim_tilt", 0));
+    prefs.end();
+  }
+  trimNow = trimSaved;
+  return trimNow;
+}
+
+NeckMotion::Trim NeckMotion::trim() { return trimNow; }
+NeckMotion::Trim NeckMotion::savedTrim() { return trimSaved; }
+
+void NeckMotion::requestTrim(int pan, int tilt) {
+  portENTER_CRITICAL(&mux);
+  trimNow.pan = clampTrim(pan);
+  trimNow.tilt = clampTrim(tilt);
+  trimDirty = true;
+  portEXIT_CRITICAL(&mux);
+}
+
+bool NeckMotion::saveTrim() {
+  const Trim t = trimNow;
+  Preferences prefs;
+  if(!prefs.begin("stackchan", false)) return false;
+  const bool ok = prefs.putChar("trim_pan", (int8_t)t.pan) && prefs.putChar("trim_tilt", (int8_t)t.tilt);
+  prefs.end();
+  if(ok) trimSaved = t;
+  return ok;
+}
 
 void NeckMotion::play(ServoCustom* servo) {
+  Trim t;
+  if(takeTrim(&t)){
+    servo->setTrim(t.pan, t.tilt);
+    servo->moveTo(0, 0, 150);
+  }
   const int idx = take();
   if(idx < 0) return;
   const NeckMove& m = kMotions[idx];

@@ -51,6 +51,9 @@ IMPORT_FILE(.rodata, "config.html", config_html);
 IMPORT_FILE(.rodata, "config.js", config_js);
 IMPORT_FILE(.rodata, "personalize.html", personalize_html);
 IMPORT_FILE(.rodata, "personalize.js", personalize_js);
+#if defined(USE_SERVO)
+IMPORT_FILE(.rodata, "trim.html", trim_html);
+#endif
 
 static const char* SPIFFS_SEC_CONFIG_PATH = "/SC_SecConfig.yaml";
 static const char* SPIFFS_BASIC_CONFIG_PATH = "/SC_BasicConfig.yaml";
@@ -251,6 +254,13 @@ String build_extend_yaml(JsonObjectConst ex)
   }
   if(llm["voice"].as<String>().length() > 0 && llm["voice"].as<String>() != "null"){
     yaml += "  voice: " + quote_yaml_string(llm["voice"].as<String>()) + "\n";
+  }
+  const String realtime_host = json_string_or_empty(llm["realtimeHost"]);
+  if(realtime_host.length() > 0){   // 直結に戻しているときも、brain の接続先は残しておく
+    yaml += "  realtimeRoute: ";
+    yaml += json_string_or_empty(llm["realtimeRoute"]) == "brain" ? "\"brain\"\n" : "\"direct\"\n";
+    yaml += "  realtimeHost: " + quote_yaml_string(realtime_host) + "\n";
+    yaml += "  realtimePort: " + String(json_int_or(llm["realtimePort"], 8765)) + "\n";
   }
   yaml += "  enableMemory: ";
   yaml += json_bool_or(llm["enableMemory"], false) ? "true\n" : "false\n";
@@ -496,6 +506,9 @@ void handle_config_get() {
     llm["enableMemory"] = ex_doc["llm"]["enableMemory"] | false;
     llm["model"] = ex_doc["llm"]["model"] | "";   // 欠損キーは空文字（as<String>() だと "null" になる）
     llm["voice"] = ex_doc["llm"]["voice"] | "";
+    llm["realtimeRoute"] = ex_doc["llm"]["realtimeRoute"] | "direct";
+    llm["realtimeHost"] = ex_doc["llm"]["realtimeHost"] | "";
+    llm["realtimePort"] = ex_doc["llm"]["realtimePort"] | 8765;
     JsonArrayConst stored_servers = ex_doc["llm"]["mcpServers"].as<JsonArrayConst>();
     int count = 0;
     for(JsonObjectConst stored_server : stored_servers){
@@ -515,12 +528,25 @@ void handle_config_get() {
       llm["type"] = ex_config.llm.type;
     }
     llm["enableMemory"] = ex_config.llm.enableMemory;
+    llm["realtimeRoute"] = ex_config.llm.viaBrain ? "brain" : "direct";
+    llm["realtimeHost"] = ex_config.llm.realtimeHost;
+    llm["realtimePort"] = ex_config.llm.realtimePort;
     for(int i = 0; i < ex_config.llm.nMcpServers && i < LLM_N_MCP_SERVERS_MAX; i++){
       JsonObject server = mcp_servers.createNestedObject();
       server["name"] = ex_config.llm.mcpServer[i].name;
       server["disabled"] = ex_config.llm.mcpServer[i].disabled;
       server["url"] = ex_config.llm.mcpServer[i].url;
       server["port"] = ex_config.llm.mcpServer[i].port;
+    }
+  }
+
+  {   // 本体のボタンで選んだ声（NVS）が使われているので、それを見せる。YAML の声を見せると、
+      // ほかの項目を変えて保存しただけで声が変わってしまう（保存すると NVS の声は消える）
+    Preferences prefs;
+    if(prefs.begin("stackchan", true)){
+      const String voice = prefs.getString("voice", "");
+      prefs.end();
+      if(voice.length() > 0) llm["voice"] = voice;
     }
   }
 
@@ -579,6 +605,17 @@ void handle_config_restart() {
 }
 
 
+#if defined(USE_SERVO)
+void send_trim_state() {
+  const NeckMotion::Trim now = NeckMotion::trim();
+  const NeckMotion::Trim saved = NeckMotion::savedTrim();
+  char json[128];
+  snprintf(json, sizeof(json), "{\"pan\":%d,\"tilt\":%d,\"saved\":{\"pan\":%d,\"tilt\":%d},\"limit\":%d}",
+           now.pan, now.tilt, saved.pan, saved.tilt, NeckMotion::kTrimLimit);
+  server.send(200, "application/json", json);
+}
+#endif
+
 void init_web_server(void)
 {
   // Files
@@ -607,6 +644,26 @@ void init_web_server(void)
   server.on("/motion", [](){
     const bool ok = NeckMotion::request(server.arg("name").c_str());
     server.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "Unknown motion");
+  });
+  // 首の中心位置の微調整: /trim.html のボタンで 1° ずつ動かし、正面を向いたところを本体に保存する
+  server.on("/trim.html", [](){
+    server.send_P(200, "text/html", (const char*)trim_html, (size_t)sizeof_trim_html);
+  });
+  server.on("/trim", HTTP_GET, send_trim_state);
+  server.on("/trim", HTTP_POST, [](){
+    if(!server.hasArg("pan") || !server.hasArg("tilt")){
+      server.send(400, "text/plain", "pan and tilt are required");
+      return;
+    }
+    NeckMotion::requestTrim(server.arg("pan").toInt(), server.arg("tilt").toInt());
+    send_trim_state();
+  });
+  server.on("/trim/save", HTTP_POST, [](){
+    if(!NeckMotion::saveTrim()){
+      server.send(500, "text/plain", "Failed to save");
+      return;
+    }
+    send_trim_state();
   });
 #endif
 #if defined(ENABLE_POWER_DIAG)

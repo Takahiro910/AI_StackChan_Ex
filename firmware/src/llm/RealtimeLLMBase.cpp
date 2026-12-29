@@ -91,7 +91,9 @@ void RealtimeLLMBase::webSocketProcess()
         webSocket.disconnect();      // 次の loop() で再接続され、CONNECTED で setup/session.update が再送される
     }
 
-    webSocket.loop();
+    if(prepareConnection()){
+        webSocket.loop();
+    }
 
     const bool connected = webSocket.isConnected();
     if(fastReconnect && connected){
@@ -194,6 +196,16 @@ int RealtimeLLMBase::getAudioLevel()
         return level > 15000 ? 15000 : level;
     }
     return 0;
+}
+
+// ツールを実行する前に呼ぶ。do_motion で首が動くとサーボの音をマイクが拾い、lastLoudMs が進んでしまうので、
+// 話し終わりの時刻をここで控えておく（ツールだけのターンのあとに発話のターンが来るので、発話が始まるまで保つ）
+void RealtimeLLMBase::noteToolCall()
+{
+    if(!toolCalledInTurn || millis() - speechEndMs > 10 * 1000){
+        speechEndMs = lastLoudMs;
+    }
+    toolCalledInTurn = true;
 }
 
 void RealtimeLLMBase::startRealtimeRecord()
@@ -343,6 +355,14 @@ void RealtimeLLMBase::streamAudioDelta(const char* base64, int base64Size)
     // 旧実装は isPlaying() が false になるまで待ってから playRaw() していたため、チャンク境界ごとに数 ms の無音が入り
     // 「ブツ切れ」に聞こえた。playRaw() は次スロットが空くまで自分でブロックするので、待たずに積めば途切れなく連結される。
     M5.Speaker.playRaw((int16_t*)buf, len/2, RT_PLAY_RATE, false, 1, 0, false);   // channel は 0 固定。-1(自動) だと再生中は別チャンネルが選ばれて同時再生になりキューに積まれない
+
+    if(firstAudioPending){
+        firstAudioPending = false;
+        // 録音は 0.125 秒ごとなので、値もその幅でばらつく。複数回の中央値で比べる
+        Serial.printf("[Latency] route=%s speech_end_to_audio=%u ms tool=%d\n",
+                      routeName(), (unsigned)(millis() - (toolCalledInTurn ? speechEndMs : lastLoudMs)), toolCalledInTurn ? 1 : 0);
+        toolCalledInTurn = false;
+    }
 
     // playRaw() から戻った時点で「前のチャンクの再生終了＝このチャンクの再生開始」なので、時計を進めて再生区間を記録
     const uint32_t now = millis();

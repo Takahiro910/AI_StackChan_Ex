@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Neck trim - AI Stack-chan Ex</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f7f9;
+      --panel: #ffffff;
+      --text: #1d252c;
+      --muted: #5d6975;
+      --line: #d9e0e7;
+      --primary: #0b6f8f;
+      --primary-dark: #07576f;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    main {
+      width: min(520px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.5rem;
+    }
+    p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .pad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    button {
+      min-height: 56px;
+      border-radius: 6px;
+      font: inherit;
+      font-weight: 700;
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: #fff;
+      cursor: pointer;
+    }
+    button:hover,
+    button:active {
+      border-color: var(--primary);
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    button.primary {
+      color: #fff;
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    button.primary:hover,
+    button.primary:active {
+      background: var(--primary-dark);
+    }
+    .value {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.4;
+    }
+    .value small {
+      color: var(--muted);
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+    #status {
+      min-height: 1.5em;
+      margin: 0 0 16px;
+    }
+    a {
+      color: var(--primary);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Neck trim</h1>
+    <p>Nudge the neck 1&deg; at a time until the head faces straight ahead, then save. The saved trim is kept on the device and applied at every boot.</p>
+    <div class="pad">
+      <span></span>
+      <button id="up" aria-label="Tilt up 1 degree">&#9650; 1&deg;</button>
+      <span></span>
+      <button id="left" aria-label="Turn left 1 degree">&#9664; 1&deg;</button>
+      <div class="value">
+        <span>Pan <b id="pan">-</b>&deg;</span>
+        <span>Tilt <b id="tilt">-</b>&deg;</span>
+        <small id="saved"></small>
+      </div>
+      <button id="right" aria-label="Turn right 1 degree">1&deg; &#9654;</button>
+      <span></span>
+      <button id="down" aria-label="Tilt down 1 degree">&#9660; 1&deg;</button>
+      <span></span>
+    </div>
+    <div class="actions">
+      <button id="save" class="primary">Save</button>
+      <button id="zero">Zero</button>
+    </div>
+    <label><input id="swap" type="checkbox"> Swap left / right (if the head turns the other way)</label>
+    <p id="status" role="status"></p>
+    <a href="/">Back</a>
+  </main>
+  <script>
+    (function () {
+      var state = { pan: 0, tilt: 0, saved: { pan: 0, tilt: 0 }, limit: 15 };
+      var el = function (id) { return document.getElementById(id); };
+      var swap = el('swap');
+      swap.checked = localStorage.getItem('trimSwap') === '1';
+      swap.addEventListener('change', function () {
+        localStorage.setItem('trimSwap', swap.checked ? '1' : '0');
+      });
+
+      function signed(v) { return (v > 0 ? '+' : '') + v; }
+
+      function render(message) {
+        el('pan').textContent = signed(state.pan);
+        el('tilt').textContent = signed(state.tilt);
+        var dirty = state.pan !== state.saved.pan || state.tilt !== state.saved.tilt;
+        el('saved').textContent = dirty
+          ? 'saved: ' + signed(state.saved.pan) + ' / ' + signed(state.saved.tilt)
+          : 'saved';
+        el('save').disabled = !dirty;
+        el('status').textContent = message || (dirty ? 'Not saved yet.' : '');
+      }
+
+      // Parameters go in a form body: the web server does not read the query string of a POST without a body.
+      function request(method, url, message, params) {
+        var options = { method: method };
+        if (params) { options.body = new URLSearchParams(params); }
+        return fetch(url, options)
+          .then(function (res) {
+            if (!res.ok) { throw new Error('HTTP ' + res.status); }
+            return res.json();
+          })
+          .then(function (json) { state = json; render(message); })
+          .catch(function (err) { render('Failed: ' + err.message); });
+      }
+
+      function move(dPan, dTilt) {
+        var pan = Math.max(-state.limit, Math.min(state.limit, state.pan + dPan));
+        var tilt = Math.max(-state.limit, Math.min(state.limit, state.tilt + dTilt));
+        request('POST', '/trim', '', { pan: pan, tilt: tilt });
+      }
+
+      // Tilt: positive is down. Pan: which sign is "left" depends on how the servo is mounted, hence the swap box.
+      el('left').addEventListener('click', function () { move(swap.checked ? -1 : 1, 0); });
+      el('right').addEventListener('click', function () { move(swap.checked ? 1 : -1, 0); });
+      el('up').addEventListener('click', function () { move(0, -1); });
+      el('down').addEventListener('click', function () { move(0, 1); });
+      el('zero').addEventListener('click', function () { request('POST', '/trim', '', { pan: 0, tilt: 0 }); });
+      el('save').addEventListener('click', function () { request('POST', '/trim/save', 'Saved.'); });
+
+      request('GET', '/trim');
+    })();
+  </script>
+</body>
+</html>

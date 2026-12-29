@@ -58,6 +58,9 @@ typedef struct LLMConf {
     int nMcpServers;
     mcp_server_s mcpServer[LLM_N_MCP_SERVERS_MAX];
     bool enableMemory;
+    bool viaBrain = false;       // llm.realtimeRoute が "brain" なら、中継サーバー（brain）経由で Gemini Live につなぐ。既定（"direct" か空）は直結
+    String realtimeHost = "";    // brain のホスト名か IP（例: "192.168.0.10"、"brain.local"）
+    int realtimePort = 8765;     // brain のポート
     String customEndpoint = "";  // Optional URL for LLM_TYPE_CUSTOM_OPENAI. Empty falls back to api.openai.com. http:// works without a CA; https:// requires customRootCAFile and is refused at send time if the CA is missing.
     String customRootCA = "";    // PEM bundle of the trusted root CA(s), loaded from llm.customRootCAFile (single path on SD, e.g. "/customRootCA.pem") and/or llm.customRootCAFiles (a list of paths). Multiple files are concatenated into this one buffer; mbedTLS trusts every -----BEGIN CERTIFICATE----- ... -----END CERTIFICATE----- block as a root. Only needed for https:// customEndpoint.
 } llm_s;
