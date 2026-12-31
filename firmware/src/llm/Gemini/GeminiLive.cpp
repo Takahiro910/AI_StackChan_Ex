@@ -143,6 +143,7 @@ static bool fastPathInlineAudio(uint8_t* payload, size_t length)
 static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
     String msgType, delta;
     DeserializationError error;
+    bool fromIdle = false;    // brain の拡張（x_idle）: 会話の外で brain が頼んだ発話や動き。発話のあとは聞き取りに入らず、待機に戻る
 
     if(type != WStype_DISCONNECTED) p_this->brainRoute.onReceive();
 
@@ -262,6 +263,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 Serial.printf("WebSocket Event: JSON deserialization error %d\n", error.code());
             }
 
+            fromIdle = p_this->msgDoc["x_idle"] | false;
+
             if(!p_this->msgDoc["setupComplete"].isNull()){
                 Serial.printf("[WSc] setupComplete (%s)\n", p_this->routeName());
                 p_this->brainRoute.onSetupComplete();
@@ -318,7 +321,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 #endif
             else if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
-                p_this->noteToolCall();
+                if(!fromIdle) p_this->noteToolCall();    // 会話のツールではないので、遅れのログに数えない
 
                 // 1 通の toolCall に複数の関数呼び出しが入ることがある（表情と動きなど）。全部実行し、1 通にまとめて返す。
                 // scheduling は付けない（既定の WHEN_IDLE）。ツールだけのターンでは、この応答をきっかけにモデルが話し始める。
@@ -362,7 +365,10 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 Serial.printf("[WSc] turnComplete: %s\n", payload);
 
 #ifndef REALTIME_API_WITH_TTS
-                if(p_this->speaking){
+                if(fromIdle){
+                    finishSpeaking();
+                }
+                else if(p_this->speaking){
                     finishSpeaking();
                     p_this->startRealtimeRecord();
                 }
